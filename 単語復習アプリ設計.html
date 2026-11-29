@@ -1643,6 +1643,9 @@ function startTangoAuthListener() {
         })
       ]);
 
+      // ローディング中に完了させるため、過去の回答と直後の新規回答が重複しない。
+      await backfillCommunityWordAccuracyFromHistory(user);
+
       initializeDifficultyProgress();
 
       // 選択中の範囲に固有のテスト日があれば共通設定より優先
@@ -1733,6 +1736,55 @@ function recordCommunityWordAccuracy(wordId, grade) {
   getCommunityWordStatsCollection(rangeKey).doc(String(wordId)).set(stats, { merge: true })
     .then(() => { window.__tangoCommunityWordAccuracyCache = {}; })
     .catch(error => console.error('みんなの単語正解率の集計エラー:', error));
+}
+
+// 既存の本人履歴も、初回だけ匿名の全体集計へ加える。
+// トランザクションで移行済みフラグを同時に保存し、複数タブでも二重計上しない。
+async function backfillCommunityWordAccuracyFromHistory(user) {
+  if (!user || isGuest || !uWordHistory || typeof firebase === 'undefined' || !firebase.firestore) return;
+  const info = getActiveRangeInfo();
+  const rangeWords = activeRange === 'oct21'
+    ? ALL_WORDS.filter(word => Number(word.id) >= 1912 && Number(word.id) <= 1968)
+    : ALL_WORDS.slice(info.lo, info.hi + 1);
+  const allowedIds = new Set(rangeWords.map(word => String(word.id)));
+  const rows = Object.entries(uWordHistory).map(([id, history]) => {
+    if (!allowedIds.has(String(id)) || !history || typeof history !== 'object') return null;
+    const answered = Math.max(0, Math.floor(Number(history.solved) || 0));
+    if (!answered) return null;
+    const wrong = Math.min(answered, Math.max(0, Math.floor(Number(history.wrong) || 0)));
+    const inferredCorrect = Math.max(0, answered - wrong);
+    const correct = Math.min(answered, Math.max(0, Math.floor(
+      history.correct == null ? inferredCorrect : Number(history.correct) || 0
+    )));
+    const partial = Math.min(answered, Math.max(0, Math.floor(Number(history.partial) || 0)));
+    return { id: String(id), answered, correct, partial, wrong };
+  }).filter(Boolean);
+
+  const rangeKey = getLeaderboardRangeKey();
+  const migrationField = 'communityWordStatsMigrated_' + rangeKey.replace(/[^a-zA-Z0-9_]/g, '_');
+  const userRef = db.collection('users').doc(user.uid);
+  const increments = firebase.firestore.FieldValue.increment;
+
+  try {
+    const migrated = await db.runTransaction(async transaction => {
+      const userDoc = await transaction.get(userRef);
+      if (userDoc.exists && userDoc.data()?.[migrationField]) return false;
+      rows.forEach(row => {
+        transaction.set(getCommunityWordStatsCollection(rangeKey).doc(row.id), {
+          answered: increments(row.answered),
+          correct: increments(row.correct),
+          partial: increments(row.partial),
+          wrong: increments(row.wrong),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+      });
+      transaction.set(userRef, { [migrationField]: true }, { merge: true });
+      return true;
+    });
+    if (migrated) window.__tangoCommunityWordAccuracyCache = {};
+  } catch (error) {
+    console.error('過去の単語正解率の匿名集計エラー:', error);
+  }
 }
 
 function renderWordAccuracyRanking(forceRefresh = false) {
@@ -3690,7 +3742,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.21 (みんなの苦手単語ランキング)"; 
+const APP_VERSION = "v5.22 (みんなの苦手単語ランキング・履歴集計)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
