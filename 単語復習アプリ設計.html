@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>tanGO - 周回進捗同期版</title>
 <meta name="theme-color" content="#F4F0EA">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="tanGO">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -55,6 +59,9 @@ let uRoundTotalAnswers = 0; // 現在の周回で採点した問題数
 let uRoundTotalCorrect = 0; // 現在の周回で完全正解した問題数
 let uLastRoundAccuracy = 0; // 前回完了した周回の正解率
 let uWordHistory = {};      // 各単語の{solved, wrong}回数記録マッブ
+let tangoDailyGoalState = null; // JST日付ごとの「今日のノルマ」の開始時点を保存
+let tangoPushLastStatusKey = '';
+let tangoPushStatusSyncing = false;
 
 const state = { queue: [], current: 0, results: [] };
 
@@ -948,6 +955,14 @@ html.dark-mode #lottie-container { filter: invert(1) hue-rotate(180deg); }
 .login-divider:not(:empty)::after { margin-left: 14px; }
 .login-legal { margin-top: 30px; font-size: 11px; line-height: 1.7; color: var(--muted); }
 
+.tango-push-card { display: grid; gap: 10px; }
+.tango-push-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tango-push-actions button { flex: 1 1 132px; min-height: 42px; padding: 10px 14px; border: 0; border-radius: 999px; background: var(--btn-bg); color: var(--btn-fg); font-size: 13px; font-weight: 900; }
+.tango-push-actions button.secondary { background: var(--soft); color: var(--ink); border: 1.5px solid var(--line-2); }
+.tango-push-actions button[hidden] { display: none; }
+.tango-push-status { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; line-height: 1.6; }
+.tango-push-status.error { color: #A62B3D; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -1291,6 +1306,17 @@ window.__tangoInitialWatchdog = setTimeout(() => {
         </div>
         <div id="home-leaderboard"></div>
       </div>
+
+      <section class="card tango-push-card" id="tango-push-card">
+        <div class="card-title">今日のノルマ通知</div>
+        <p class="card-sub">日本時間15:00から、未完了なら1時間ごとにお知らせします。</p>
+        <div class="tango-push-actions">
+          <button type="button" id="tango-push-enable" onclick="enableTangoPushNotifications()">通知を許可する</button>
+          <button type="button" class="secondary" id="tango-push-test" onclick="sendTangoPushTest()" hidden>テスト通知</button>
+          <button type="button" class="secondary" id="tango-push-disable" onclick="disableTangoPushNotifications()" hidden>通知を停止する</button>
+        </div>
+        <p class="tango-push-status" id="tango-push-status">通知を使うには「通知を許可する」を押してください。iPhone・iPadでは、ホーム画面に追加したTanGOから許可できます。</p>
+      </section>
 
       <div class="stat-grid">
         <div class="stat-card tone-mint">
@@ -1644,6 +1670,9 @@ function startTangoAuthListener() {
             if (data.wordHistory !== undefined) uWordHistory = data.wordHistory;
             if (data.difficultyProgress) { uDifficultyProgress = normalizeDifficultyProgress(data.difficultyProgress); hasCloudDifficultyProgress = true; }
           }
+          if (data.tangoDailyGoalState && typeof data.tangoDailyGoalState === 'object') {
+            tangoDailyGoalState = data.tangoDailyGoalState;
+          }
         })
       ]);
 
@@ -1894,6 +1923,219 @@ function toggleWordAccuracyRanking(button) {
   container.querySelectorAll('[data-wa-rank]').forEach(row => {
     row.hidden = !nextExpanded && Number(row.getAttribute('data-wa-rank')) > 3;
   });
+}
+
+
+// ---------- TanGO Web Push: daily goal reminders ----------
+const TANGO_PUSH_API_BASE = 'https://mnwkcrxlgmqxywaarrbq.supabase.co/functions/v1';
+
+function getTangoJstDateKey(date = new Date()) {
+  const parts = {};
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(date).forEach(part => {
+    if (part.type !== 'literal') parts[part.type] = part.value;
+  });
+  return parts.year + '-' + parts.month + '-' + parts.day;
+}
+
+function getTangoDailyGoalSnapshot() {
+  if (!testDate || !auth.currentUser || isGuest) return null;
+  const now = new Date();
+  const diff = testDate - now;
+  const info = getActiveRangeInfo();
+  if (diff <= 0 || !info.total) return null;
+
+  const date = getTangoJstDateKey(now);
+  const rangeKey = getLeaderboardRangeKey();
+  const remaining = Math.max(0, info.total - uRoundAnswers.length);
+  const days = Math.floor(Math.max(0, diff) / 86400000);
+  const suggestedTarget = Math.max(1, Math.ceil(remaining / (days + 1)));
+  const state = tangoDailyGoalState;
+  const isCurrent = state && state.date === date && state.rangeKey === rangeKey &&
+    Number.isInteger(Number(state.targetCount)) && Number(state.targetCount) > 0 &&
+    Number.isInteger(Number(state.baselineAnswered)) && Number(state.baselineAnswered) >= 0;
+
+  if (!isCurrent) {
+    tangoDailyGoalState = {
+      date,
+      rangeKey,
+      targetCount: suggestedTarget,
+      baselineAnswered: uRoundAnswers.length
+    };
+    db.collection('users').doc(auth.currentUser.uid).set(
+      { tangoDailyGoalState },
+      { merge: true }
+    ).catch(error => console.warn('今日のノルマの保存に失敗しました:', error));
+  }
+
+  const activeState = tangoDailyGoalState;
+  const targetCount = Number(activeState.targetCount);
+  const completedCount = remaining === 0
+    ? targetCount
+    : Math.min(targetCount, Math.max(0, uRoundAnswers.length - Number(activeState.baselineAnswered)));
+  return { date, rangeKey, targetCount, completedCount };
+}
+
+async function tangoPushPost(action, payload = {}) {
+  if (!auth.currentUser || isGuest) throw new Error('ログインが必要です。');
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch(TANGO_PUSH_API_BASE + '/tango-push-device', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ action, ...payload })
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || '通知の設定に失敗しました。');
+  }
+  return response.json().catch(() => ({}));
+}
+
+function tangoPushSupported() {
+  return window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+
+function setTangoPushMessage(message, isError = false) {
+  const el = document.getElementById('tango-push-status');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('error', Boolean(isError));
+}
+
+async function getTangoPushSubscription() {
+  if (!tangoPushSupported()) return null;
+  const registrations = await navigator.serviceWorker.getRegistrations();
+  const registration = registrations.find(item => item.active?.scriptURL.includes('tango-sw.js'));
+  return registration ? registration.pushManager.getSubscription() : null;
+}
+
+function base64UrlToUint8Array(value) {
+  const padding = '='.repeat((4 - value.length % 4) % 4);
+  const binary = atob((value + padding).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+async function refreshTangoPushControls() {
+  const enable = document.getElementById('tango-push-enable');
+  const test = document.getElementById('tango-push-test');
+  const disable = document.getElementById('tango-push-disable');
+  if (!enable || !test || !disable) return;
+
+  if (isGuest || !auth.currentUser) {
+    enable.hidden = false; test.hidden = true; disable.hidden = true;
+    setTangoPushMessage('通知を使うにはGoogleでログインしてください。');
+    return;
+  }
+  if (!tangoPushSupported()) {
+    enable.hidden = true; test.hidden = true; disable.hidden = true;
+    setTangoPushMessage('このブラウザでは通知を利用できません。iPhone・iPadではホーム画面に追加したTanGOから開いてください。', true);
+    return;
+  }
+
+  try {
+    const subscription = await getTangoPushSubscription();
+    const permitted = Notification.permission === 'granted';
+    enable.hidden = Boolean(subscription && permitted);
+    test.hidden = !(subscription && permitted);
+    disable.hidden = !(subscription && permitted);
+    if (subscription && permitted) {
+      setTangoPushMessage('通知はオンです。今日のノルマが未完了なら15:00から毎時お知らせします。');
+    } else if (Notification.permission === 'denied') {
+      setTangoPushMessage('通知がブロックされています。ブラウザまたは端末の設定からTanGOの通知を許可してください。', true);
+    } else {
+      setTangoPushMessage('通知を使うには「通知を許可する」を押してください。iPhone・iPadでは、ホーム画面に追加したTanGOから許可できます。');
+    }
+  } catch (error) {
+    console.warn('通知状態の確認に失敗しました:', error);
+  }
+}
+
+async function enableTangoPushNotifications() {
+  if (isGuest || !auth.currentUser) {
+    setTangoPushMessage('通知を使うにはGoogleでログインしてください。', true);
+    return;
+  }
+  if (!tangoPushSupported()) {
+    setTangoPushMessage('このブラウザでは通知を利用できません。iPhone・iPadではホーム画面に追加したTanGOから開いてください。', true);
+    return;
+  }
+
+  try {
+    setTangoPushMessage('通知を準備しています…');
+    const configResponse = await fetch(TANGO_PUSH_API_BASE + '/tango-push-config');
+    const config = await configResponse.json().catch(() => null);
+    if (!configResponse.ok || !config?.vapidPublicKey) throw new Error('通知の公開鍵を取得できませんでした。');
+
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      setTangoPushMessage('通知は許可されませんでした。必要になったら端末の設定からオンにできます。');
+      return;
+    }
+
+    const serviceWorkerUrl = new URL('tango-sw.js', document.baseURI);
+    const serviceWorkerScope = new URL('./', document.baseURI).pathname;
+    const registration = await navigator.serviceWorker.register(serviceWorkerUrl.href, { scope: serviceWorkerScope });
+    await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription() ||
+      await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64UrlToUint8Array(config.vapidPublicKey)
+      });
+
+    await tangoPushPost('register', { subscription: subscription.toJSON() });
+    tangoPushLastStatusKey = '';
+    await syncTangoDailyGoalStatus();
+    await refreshTangoPushControls();
+  } catch (error) {
+    console.error('通知の有効化に失敗しました:', error);
+    setTangoPushMessage(error.message || '通知の設定に失敗しました。', true);
+  }
+}
+
+async function disableTangoPushNotifications() {
+  try {
+    const subscription = await getTangoPushSubscription();
+    if (subscription) {
+      await tangoPushPost('unregister', { subscription: subscription.toJSON() });
+      await subscription.unsubscribe();
+    }
+    tangoPushLastStatusKey = '';
+    await refreshTangoPushControls();
+  } catch (error) {
+    console.error('通知の停止に失敗しました:', error);
+    setTangoPushMessage(error.message || '通知の停止に失敗しました。', true);
+  }
+}
+
+async function sendTangoPushTest() {
+  try {
+    const subscription = await getTangoPushSubscription();
+    if (!subscription) throw new Error('先に通知を許可してください。');
+    setTangoPushMessage('テスト通知を送信しています…');
+    await tangoPushPost('test', { subscription: subscription.toJSON() });
+    setTangoPushMessage('テスト通知を送信しました。端末の通知を確認してください。');
+  } catch (error) {
+    console.error('テスト通知に失敗しました:', error);
+    setTangoPushMessage(error.message || 'テスト通知に失敗しました。', true);
+  }
+}
+
+async function syncTangoDailyGoalStatus() {
+  const snapshot = getTangoDailyGoalSnapshot();
+  if (!snapshot || tangoPushStatusSyncing) return;
+  const key = [snapshot.date, snapshot.rangeKey, snapshot.targetCount, snapshot.completedCount].join('|');
+  if (key === tangoPushLastStatusKey) return;
+
+  tangoPushStatusSyncing = true;
+  try {
+    await tangoPushPost('status', snapshot);
+    tangoPushLastStatusKey = key;
+  } catch (error) {
+    console.warn('今日のノルマ通知の同期に失敗しました:', error);
+  } finally {
+    tangoPushStatusSyncing = false;
+  }
 }
 
 function refreshUI() {
@@ -2850,6 +3092,8 @@ function refreshUI() {
     if (rankingEl) rankingEl.innerHTML = '<span class="lb-empty">ランキングの表示に失敗しました。ページを再読み込みしてください。</span>';
   }
   updateLeaderboardDisplay();
+  refreshTangoPushControls();
+  syncTangoDailyGoalStatus();
 
   if (ALL_WORDS && ALL_WORDS.length > 0) {
     const rangeWords = ALL_WORDS.slice(info.lo, info.hi + 1);
@@ -3373,6 +3617,7 @@ async function submitAnswer(timedOut = false) {
   if (isReviewMode && grade === 'correct') uWordHistory[wordId].reviewed = uWordHistory[wordId].wrong;
   if (!isReviewMode && !uRoundAnswers.some(id => String(id) === String(wordId))) uRoundAnswers.push(wordId);
   if (!isReviewMode) markDifficultyWordAnswered(word);
+  syncTangoDailyGoalStatus();
 
   const cls = grade === 'correct' ? 'result-correct' : grade === 'partial' ? 'result-partial' : 'result-wrong';
   const lbl = grade === 'correct' ? '正解！' : grade === 'partial' ? '部分正解' : '不正解';
@@ -3746,7 +3991,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.23 (ローディング表示の崩れ修正)"; 
+const APP_VERSION = "v5.24 (今日のノルマ通知)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
