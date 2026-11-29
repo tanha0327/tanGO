@@ -1273,8 +1273,8 @@ window.__tangoInitialWatchdog = setTimeout(() => {
       </div>
 
       <div class="card">
-        <div class="card-title">間違えやすい単語ランキング</div>
-        <p class="card-sub">選択中の範囲・正解率が低い順（解答履歴がある問題）</p>
+        <div class="card-title">みんなが間違えやすい単語</div>
+        <p class="card-sub">選択中の範囲・みんなの平均正解率が低い順</p>
         <div id="word-accuracy-ranking">
           <span class="lb-empty">学習データを読み込み中…</span>
         </div>
@@ -1714,50 +1714,115 @@ function recordWordAccuracyHistory(wordId, grade) {
   else h.wrong = wrongBefore + 1;
 }
 
-function renderWordAccuracyRanking() {
+function getCommunityWordStatsCollection(rangeKey = getLeaderboardRangeKey()) {
+  return db.collection('word_accuracy_aggregate').doc(rangeKey).collection('words');
+}
+
+// 名前や個別の履歴は保存せず、範囲・単語ごとの匿名集計だけを更新する。
+function recordCommunityWordAccuracy(wordId, grade) {
+  if (wordId == null || typeof firebase === 'undefined' || !firebase.firestore || !firebase.firestore.FieldValue) return;
+  const rangeKey = getLeaderboardRangeKey();
+  const increments = firebase.firestore.FieldValue.increment;
+  const stats = {
+    answered: increments(1),
+    correct: increments(grade === 'correct' ? 1 : 0),
+    partial: increments(grade === 'partial' ? 1 : 0),
+    wrong: increments(grade === 'wrong' ? 1 : 0),
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  getCommunityWordStatsCollection(rangeKey).doc(String(wordId)).set(stats, { merge: true })
+    .then(() => { window.__tangoCommunityWordAccuracyCache = {}; })
+    .catch(error => console.error('みんなの単語正解率の集計エラー:', error));
+}
+
+function renderWordAccuracyRanking(forceRefresh = false) {
   const el = document.getElementById('word-accuracy-ranking');
   if (!el) return;
   if (!Array.isArray(ALL_WORDS) || ALL_WORDS.length === 0) {
     el.innerHTML = '<span class="lb-empty">単語データを読み込めていません。</span>';
     return;
   }
+
   const info = getActiveRangeInfo();
-  // IDの順番に依存せず、10/21小テストは単語ID 1912〜1968を直接抽出する
   const words = activeRange === 'oct21'
     ? ALL_WORDS.filter(word => Number(word.id) >= 1912 && Number(word.id) <= 1968)
     : ALL_WORDS.slice(info.lo, info.hi + 1);
-  const rows = words.map(word => {
-    const h = uWordHistory[String(word.id)] || uWordHistory[word.id];
-    if (!h || !(Number(h.solved) > 0)) return null;
-    const solved = Number(h.solved) || 0;
-    const wrong = Number(h.wrong) || 0;
-    const correct = h.correct == null ? Math.max(0, solved - wrong) : (Number(h.correct) || 0);
-    return { word, solved, wrong, correct, accuracy: Math.round(correct / solved * 100) };
-  }).filter(Boolean).sort((a, b) => a.accuracy - b.accuracy || b.wrong - a.wrong || b.solved - a.solved).slice(0, 10);
-  if (!rows.length) {
-    el.innerHTML = '<span class="lb-empty">まだ解答履歴がありません。問題を解くとランキングが表示されます。</span>';
+  if (!words.length) {
+    el.innerHTML = '<span class="lb-empty">この範囲の単語データを読み込めていません。</span>';
     return;
   }
-  const wasExpanded = el.querySelector('.wa-ranking-toggle')?.getAttribute('aria-expanded') === 'true';
-  const rowHtml = rows.map((row, index) => {
-    const label = row.word.sentence || row.word.en || ('単語ID ' + row.word.id);
-    const safeLabel = escapeLeaderboardText(label);
-    const safeAnswer = escapeLeaderboardText(row.word.en || '');
-    const cls = index === 0 ? 'top1' : (index < 3 ? 'top3' : '');
-    const hidden = index >= 3 && !wasExpanded ? ' hidden' : '';
-    return '<div class="wa-row ' + cls + '" data-wa-rank="' + (index + 1) + '"' + hidden + '><div class="wa-no">' + (index + 1) + '位</div>' +
-      '<div class="wa-body"><div class="wa-label">' + safeLabel + '</div>' +
-      (row.word.sentence ? '<div class="wa-sub">答え：' + safeAnswer + '</div>' : '') +
-      '<div class="wa-sub">' + row.correct + '/' + row.solved + '回正解 ・ 不正解 ' + row.wrong + '回</div></div>' +
-      '<div class="wa-score' + (row.accuracy < 50 ? ' low' : '') + '">' + row.accuracy + '%</div></div>';
-  }).join('');
-  const toggleHtml = rows.length > 3
-    ? '<button type="button" class="wa-ranking-toggle" aria-expanded="' + wasExpanded + '" onclick="toggleWordAccuracyRanking(this)" aria-controls="word-accuracy-ranking-rows">' +
-      (wasExpanded ? '上位3件だけ表示' : 'タップして10位まで表示') +
-      '<span class="wa-toggle-chevron" aria-hidden="true">⌄</span></button>'
-    : '';
-  el.innerHTML = '<div id="word-accuracy-ranking-rows">' + rowHtml + '</div>' + toggleHtml +
-    '<div class="lb-note">※ 以前の履歴は正解数を推定している場合があります。</div>';
+
+  const rangeKey = getLeaderboardRangeKey();
+  const wordsById = new Map(words.map(word => [String(word.id), word]));
+  const cache = window.__tangoCommunityWordAccuracyCache || (window.__tangoCommunityWordAccuracyCache = {});
+  const wasExpanded = el.dataset.expanded === 'true' ||
+    el.querySelector('.wa-ranking-toggle')?.getAttribute('aria-expanded') === 'true';
+
+  const renderRows = rows => {
+    if (getLeaderboardRangeKey() !== rangeKey) return;
+    if (!rows.length) {
+      el.innerHTML = '<span class="lb-empty">まだみんなの回答がありません。最初の回答が集計されると表示されます。</span>';
+      return;
+    }
+    const rowHtml = rows.map((row, index) => {
+      const label = row.word.sentence || row.word.en || ('単語ID ' + row.word.id);
+      const safeLabel = escapeLeaderboardText(label);
+      const safeAnswer = escapeLeaderboardText(row.word.en || '');
+      const cls = index === 0 ? 'top1' : (index < 3 ? 'top3' : '');
+      const hidden = index >= 3 && !wasExpanded ? ' hidden' : '';
+      return '<div class="wa-row ' + cls + '" data-wa-rank="' + (index + 1) + '"' + hidden + '><div class="wa-no">' + (index + 1) + '位</div>' +
+        '<div class="wa-body"><div class="wa-label">' + safeLabel + '</div>' +
+        (row.word.sentence ? '<div class="wa-sub">答え：' + safeAnswer + '</div>' : '') +
+        '<div class="wa-sub">みんなの回答 ' + row.answered + '回 ・ 完全正解 ' + row.correct + '回</div></div>' +
+        '<div class="wa-score' + (row.accuracy < 50 ? ' low' : '') + '">' + row.accuracy + '%</div></div>';
+    }).join('');
+    const toggleHtml = rows.length > 3
+      ? '<button type="button" class="wa-ranking-toggle" aria-expanded="' + wasExpanded + '" onclick="toggleWordAccuracyRanking(this)" aria-controls="word-accuracy-ranking-rows">' +
+        (wasExpanded ? '上位3件だけ表示' : 'タップして10位まで表示') +
+        '<span class="wa-toggle-chevron" aria-hidden="true">⌄</span></button>'
+      : '';
+    el.dataset.expanded = String(wasExpanded);
+    el.innerHTML = '<div id="word-accuracy-ranking-rows">' + rowHtml + '</div>' + toggleHtml +
+      '<div class="lb-note">※ 匿名化した全員の回答数と完全正解数から集計。個人の履歴は表示しません。</div>';
+  };
+
+  const cached = cache[rangeKey];
+  if (!forceRefresh && cached?.rows && Date.now() - cached.at < 60000) {
+    renderRows(cached.rows);
+    return;
+  }
+
+  el.innerHTML = '<span class="lb-empty">みんなの学習データを読み込んでいます…</span>';
+  const request = cached?.promise && !forceRefresh
+    ? cached.promise
+    : getCommunityWordStatsCollection(rangeKey).get().then(snapshot => {
+        const rows = snapshot.docs.map(doc => {
+          const word = wordsById.get(String(doc.id));
+          const data = doc.data() || {};
+          const answered = Number(data.answered) || 0;
+          const correct = Number(data.correct) || 0;
+          const wrong = Number(data.wrong) || 0;
+          if (!word || answered <= 0) return null;
+          return {
+            word,
+            answered,
+            correct,
+            wrong,
+            accuracy: Math.round(correct / answered * 100)
+          };
+        }).filter(Boolean)
+          .sort((a, b) => a.accuracy - b.accuracy || b.wrong - a.wrong || b.answered - a.answered)
+          .slice(0, 10);
+        cache[rangeKey] = { rows, at: Date.now() };
+        return rows;
+      });
+  cache[rangeKey] = { ...(cache[rangeKey] || {}), promise: request };
+  request.then(renderRows).catch(error => {
+    console.error('みんなの単語正解率ランキング取得エラー:', error);
+    if (getLeaderboardRangeKey() !== rangeKey) return;
+    el.innerHTML = '<span class="lb-empty">みんなの平均を読み込めませんでした。<button class="ghost-pill" onclick="renderWordAccuracyRanking(true)">再試行</button></span>';
+    if (cache[rangeKey]) delete cache[rangeKey].promise;
+  });
 }
 
 function toggleWordAccuracyRanking(button) {
@@ -1766,6 +1831,8 @@ function toggleWordAccuracyRanking(button) {
   button.setAttribute('aria-expanded', String(nextExpanded));
   button.innerHTML = (nextExpanded ? '上位3件だけ表示' : 'タップして10位まで表示') +
     '<span class="wa-toggle-chevron" aria-hidden="true">⌄</span>';
+  const rankingEl = document.getElementById('word-accuracy-ranking');
+  if (rankingEl) rankingEl.dataset.expanded = String(nextExpanded);
   const container = document.getElementById('word-accuracy-ranking-rows');
   if (!container) return;
   container.querySelectorAll('[data-wa-rank]').forEach(row => {
@@ -3303,6 +3370,8 @@ async function submitAnswer(timedOut = false) {
     db.collection('users').doc(auth.currentUser.uid).set(updates, { merge: true })
       .catch(e => console.error('データ即時保存エラー:', e));
 
+    recordCommunityWordAccuracy(wordId, grade);
+
     db.collection('leaderboard').doc(auth.currentUser.uid).set(
       buildLeaderboardData(auth.currentUser),
       { merge: true }
@@ -3621,7 +3690,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.20 (解答入力と表記ゆれの修正)"; 
+const APP_VERSION = "v5.21 (みんなの苦手単語ランキング)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
