@@ -557,13 +557,24 @@ html.dark-mode .icon-btn { background-image: url("data:image/svg+xml,%3Csvg xmln
 .modal-btns .big-btn::after { display: none; }
 
 /* ---------- home: top bar ---------- */
-.topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
-.topbar-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-.theme-btn { width: 36px; height: 36px; flex: none; display: grid; place-items: center; padding: 0; border: 1.5px solid var(--line-2); border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; }
-.theme-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.topbar { position: relative; display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.app-menu-toggle { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1.5px solid var(--line-2); border-radius: 50%; background: var(--card); color: var(--ink); }
+.app-menu-toggle svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.app-menu-toggle[aria-expanded="true"] { background: var(--yellow); color: #111; border-color: var(--yellow); }
+.app-menu { position: absolute; z-index: 160; top: calc(100% + 8px); left: 0; display: none; width: min(286px, calc(100vw - 36px)); padding: 10px; border: 1.5px solid var(--line-2); border-radius: 22px; background: var(--card); box-shadow: 0 16px 36px rgba(17,17,17,.18); }
+.app-menu.open { display: grid; gap: 4px; animation: pop .16s ease; }
+.app-menu-title { padding: 5px 8px 7px; color: var(--muted); font-size: 12px; font-weight: 900; }
+.app-menu-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 43px; padding: 9px 10px; border: 0; border-radius: 14px; background: transparent; color: var(--ink); text-align: left; font-size: 14px; font-weight: 700; }
+.app-menu-row:active { background: var(--soft); }
+.app-menu-row-icon { display: grid; place-items: center; width: 25px; height: 25px; flex: none; font-size: 16px; }
+#btn-theme.app-menu-row .app-menu-row-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.app-menu-row.danger { color: #A62B3D; }
+.app-menu-note { margin: 6px 4px 2px; color: var(--muted); font-size: 11px; font-weight: 700; line-height: 1.55; }
 .user-chip { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 700; }
 .user-chip::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--pink); }
 #user-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nickname-edit-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; }
+.nickname-edit-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- home: countdown hero (always yellow, always dark text) ---------- */
 .hero { position: relative; isolation: isolate; overflow: hidden; margin-bottom: 14px; padding: 16px 18px 24px; border-radius: var(--r-hero); background: var(--yellow); color: #111; }
@@ -955,13 +966,9 @@ html.dark-mode #lottie-container { filter: invert(1) hue-rotate(180deg); }
 .login-divider:not(:empty)::after { margin-left: 14px; }
 .login-legal { margin-top: 30px; font-size: 11px; line-height: 1.7; color: var(--muted); }
 
-.tango-push-card { display: grid; gap: 10px; }
-.tango-push-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.tango-push-actions button { flex: 1 1 132px; min-height: 42px; padding: 10px 14px; border: 0; border-radius: 999px; background: var(--btn-bg); color: var(--btn-fg); font-size: 13px; font-weight: 900; }
-.tango-push-actions button.secondary { background: var(--soft); color: var(--ink); border: 1.5px solid var(--line-2); }
-.tango-push-actions button[hidden] { display: none; }
-.tango-push-status { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; line-height: 1.6; }
-.tango-push-status.error { color: #A62B3D; }
+.notification-permission-box { max-width: 420px; }
+.notification-prompt-optout { display: flex; align-items: center; gap: 9px; margin-top: 14px; padding: 4px 2px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.notification-prompt-optout input { width: 18px; height: 18px; accent-color: #111; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -1255,16 +1262,36 @@ window.__tangoInitialWatchdog = setTimeout(() => {
     </div>
   </div>
 
+  <div class="modal" id="notification-permission-modal" role="dialog" aria-modal="true" aria-labelledby="notification-permission-title">
+    <div class="modal-box notification-permission-box">
+      <div class="modal-head">
+        <div><h2 class="modal-title" id="notification-permission-title">通知を許可してね</h2><p class="modal-sub" id="notification-permission-copy">今日のノルマが終わっていないとき、15:00から1時間ごとにお知らせします。</p></div>
+        <button class="icon-btn" type="button" aria-label="閉じる" onclick="closeTangoNotificationPrompt()"></button>
+      </div>
+      <button class="big-btn btn-primary" type="button" onclick="enableTangoPushNotifications()">通知を許可する</button>
+      <button class="ghost-pill is-wide" type="button" onclick="closeTangoNotificationPrompt()">あとで</button>
+      <label class="notification-prompt-optout"><input type="checkbox" id="notification-prompt-optout" onchange="setTangoNotificationPromptOptOut(this.checked)"><span>次回から表示しない</span></label>
+    </div>
+  </div>
+
   <div class="app">
     <div class="screen visible" id="screen-home">
       <div class="topbar">
+        <button id="app-menu-toggle" class="app-menu-toggle" type="button" aria-label="メニューを開く" aria-controls="app-menu" aria-expanded="false" onclick="toggleAppMenu()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
         <div class="user-chip">
           <span id="user-info"></span>
-          <button id="btn-edit-nickname" class="chip-btn" style="display:none;" onclick="openNicknameModal()">編集</button>
+          <button id="btn-edit-nickname" class="chip-btn nickname-edit-btn" style="display:none;" onclick="openNicknameModal()" aria-label="名前を編集" title="名前を編集"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.8-.9 4.1 4.1-.9L18.5 8.7a2.8 2.8 0 0 0-4-4L3.2 16zM12.8 6.4l4.8 4.8"/></svg></button>
         </div>
-        <div class="topbar-actions">
-          <button id="btn-theme" class="theme-btn" type="button" onclick="toggleThemeManual()" aria-label="ライト/ダーク表示を切り替え" title="ライト/ダーク切り替え"></button>
-          <button class="exit-btn" onclick="logout()">ログアウト</button>
+        <div class="app-menu" id="app-menu" aria-hidden="true">
+          <div class="app-menu-title">メニュー</div>
+          <button type="button" class="app-menu-row" id="tango-push-enable" onclick="enableTangoPushNotifications()"><span class="app-menu-row-icon">🔔</span><span>通知を許可する</span></button>
+          <button type="button" class="app-menu-row" id="tango-push-test" onclick="sendTangoPushTest()" hidden><span class="app-menu-row-icon">✓</span><span>テスト通知</span></button>
+          <button type="button" class="app-menu-row" id="tango-push-disable" onclick="disableTangoPushNotifications()" hidden><span class="app-menu-row-icon">🔕</span><span>通知を停止する</span></button>
+          <button id="btn-theme" class="app-menu-row" type="button" onclick="toggleThemeManual()" aria-label="ライト/ダーク表示を切り替え" title="ライト/ダーク切り替え"><span class="app-menu-row-icon"></span><span>ダークモード</span></button>
+          <button type="button" class="app-menu-row danger" onclick="logout()"><span class="app-menu-row-icon">↪</span><span>ログアウト</span></button>
+          <p class="app-menu-note" id="tango-push-status">通知を使うには「通知を許可する」を押してください。</p>
         </div>
       </div>
 
@@ -1306,17 +1333,6 @@ window.__tangoInitialWatchdog = setTimeout(() => {
         </div>
         <div id="home-leaderboard"></div>
       </div>
-
-      <section class="card tango-push-card" id="tango-push-card">
-        <div class="card-title">今日のノルマ通知</div>
-        <p class="card-sub">日本時間15:00から、未完了なら1時間ごとにお知らせします。</p>
-        <div class="tango-push-actions">
-          <button type="button" id="tango-push-enable" onclick="enableTangoPushNotifications()">通知を許可する</button>
-          <button type="button" class="secondary" id="tango-push-test" onclick="sendTangoPushTest()" hidden>テスト通知</button>
-          <button type="button" class="secondary" id="tango-push-disable" onclick="disableTangoPushNotifications()" hidden>通知を停止する</button>
-        </div>
-        <p class="tango-push-status" id="tango-push-status">通知を使うには「通知を許可する」を押してください。iPhone・iPadでは、ホーム画面に追加したTanGOから許可できます。</p>
-      </section>
 
       <div class="stat-grid">
         <div class="stat-card tone-mint">
@@ -1688,7 +1704,7 @@ function startTangoAuthListener() {
       const userInfo = document.getElementById('user-info');
       if (userInfo) userInfo.textContent = `${currentNickname || user.displayName || user.email}`;
       const btnEdit = document.getElementById('btn-edit-nickname');
-      if (btnEdit && !isGuest) btnEdit.style.display = 'block';
+      if (btnEdit && !isGuest) btnEdit.style.display = 'inline-grid';
 
       startCountdown();
       refreshUI();
@@ -3991,7 +4007,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.24 (今日のノルマ通知)"; 
+const APP_VERSION = "v5.25 (通知案内とメニュー)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
