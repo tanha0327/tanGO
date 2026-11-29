@@ -1263,7 +1263,7 @@ window.__tangoInitialWatchdog = setTimeout(() => {
     </div>
   </div>
 
-  <div class="modal" id="notification-permission-modal" role="dialog" aria-modal="true" aria-labelledby="notification-permission-title">
+  <div class="modal-overlay" id="notification-permission-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="notification-permission-title">
     <div class="modal-box notification-permission-box">
       <div class="modal-head">
         <div><h2 class="modal-title" id="notification-permission-title">通知を許可してね</h2><p class="modal-sub" id="notification-permission-copy">今日のノルマが終わっていないとき、15:00から1時間ごとにお知らせします。</p></div>
@@ -1287,7 +1287,7 @@ window.__tangoInitialWatchdog = setTimeout(() => {
         </div>
         <div class="app-menu" id="app-menu" aria-hidden="true">
           <div class="app-menu-title">メニュー</div>
-          <button type="button" class="app-menu-row" id="tango-push-enable" onclick="enableTangoPushNotifications()"><span class="app-menu-row-icon">🔔</span><span>通知を許可する</span></button>
+          <button type="button" class="app-menu-row" id="tango-push-enable" onclick="openTangoNotificationPermissionPrompt(true)"><span class="app-menu-row-icon">🔔</span><span>通知を許可する</span></button>
           <button type="button" class="app-menu-row" id="tango-push-test" onclick="sendTangoPushTest()" hidden><span class="app-menu-row-icon">✓</span><span>テスト通知</span></button>
           <button type="button" class="app-menu-row" id="tango-push-disable" onclick="disableTangoPushNotifications()" hidden><span class="app-menu-row-icon">🔕</span><span>通知を停止する</span></button>
           <button id="btn-theme" class="app-menu-row" type="button" onclick="toggleThemeManual()" aria-label="ライト/ダーク表示を切り替え" title="ライト/ダーク切り替え"><span class="app-menu-row-icon"></span><span id="menu-theme-label">ダークモード</span></button>
@@ -2133,11 +2133,14 @@ async function sendTangoPushTest() {
   }
 }
 
-const TANGO_PUSH_PROMPT_DAY_KEY = 'tango_push_permission_prompt_day';
+const TANGO_PUSH_PROMPT_DAY_KEY = 'tango_push_permission_prompt_day_v2';
 const TANGO_PUSH_PROMPT_OPT_OUT_KEY = 'tango_push_permission_prompt_opt_out';
 
 function closeTangoNotificationPrompt() {
-  document.getElementById('notification-permission-modal')?.classList.remove('open');
+  const modal = document.getElementById('notification-permission-modal');
+  if (!modal) return;
+  modal.classList.remove('open');
+  modal.setAttribute('aria-hidden', 'true');
 }
 
 function setTangoNotificationPromptOptOut(enabled) {
@@ -2160,12 +2163,13 @@ function updateTangoNotificationPromptCopy() {
   }
 }
 
-async function scheduleTangoNotificationPermissionPrompt() {
+// 自動表示は1日1回、メニューからの明示操作はいつでもポップアップを開ける。
+async function openTangoNotificationPermissionPrompt(force = false) {
   if (!auth.currentUser || isGuest) return;
   try {
-    if (localStorage.getItem(TANGO_PUSH_PROMPT_OPT_OUT_KEY) === '1') return;
+    if (!force && localStorage.getItem(TANGO_PUSH_PROMPT_OPT_OUT_KEY) === '1') return;
     const today = getTangoJstDateKey();
-    if (localStorage.getItem(TANGO_PUSH_PROMPT_DAY_KEY) === today) return;
+    if (!force && localStorage.getItem(TANGO_PUSH_PROMPT_DAY_KEY) === today) return;
     const subscription = await getTangoPushSubscription();
     if (subscription && tangoPushSupported() && Notification.permission === 'granted') return;
     const modal = document.getElementById('notification-permission-modal');
@@ -2174,10 +2178,15 @@ async function scheduleTangoNotificationPermissionPrompt() {
     if (optout) optout.checked = false;
     updateTangoNotificationPromptCopy();
     modal.classList.add('open');
-    localStorage.setItem(TANGO_PUSH_PROMPT_DAY_KEY, today);
+    modal.setAttribute('aria-hidden', 'false');
+    if (!force) localStorage.setItem(TANGO_PUSH_PROMPT_DAY_KEY, today);
   } catch (error) {
     console.warn('通知許可の案内表示に失敗しました:', error);
   }
+}
+
+async function scheduleTangoNotificationPermissionPrompt() {
+  return openTangoNotificationPermissionPrompt(false);
 }
 
 function toggleAppMenu(forceOpen) {
@@ -4077,7 +4086,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.26 (通知と平均ランキング修正)"; 
+const APP_VERSION = "v5.27 (通知許可ポップアップ修正)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
