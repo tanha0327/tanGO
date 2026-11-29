@@ -1767,31 +1767,34 @@ function recordWordAccuracyHistory(wordId, grade) {
   else h.wrong = wrongBefore + 1;
 }
 
-function getCommunityWordStatsCollection(rangeKey = getLeaderboardRangeKey()) {
-  return db.collection('word_accuracy_aggregate').doc(rangeKey).collection('words');
+const TANGO_COMMUNITY_ACCURACY_API = 'https://mnwkcrxlgmqxywaarrbq.supabase.co/functions/v1/tango-word-accuracy';
+
+async function tangoCommunityAccuracyPost(action, payload = {}) {
+  if (!auth.currentUser || isGuest) throw new Error('ログインが必要です。');
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch(TANGO_COMMUNITY_ACCURACY_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ action, ...payload })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error || 'みんなの学習データを利用できません。');
+  return data || {};
 }
 
-// 名前や個別の履歴は保存せず、範囲・単語ごとの匿名集計だけを更新する。
+// 名前や個別の履歴を送らず、Firebaseでログイン済みの利用者だけが匿名集計を更新する。
 function recordCommunityWordAccuracy(wordId, grade) {
-  if (wordId == null || typeof firebase === 'undefined' || !firebase.firestore || !firebase.firestore.FieldValue) return;
+  if (wordId == null || !['correct', 'partial', 'wrong'].includes(grade) || isGuest || !auth.currentUser) return;
   const rangeKey = getLeaderboardRangeKey();
-  const increments = firebase.firestore.FieldValue.increment;
-  const stats = {
-    answered: increments(1),
-    correct: increments(grade === 'correct' ? 1 : 0),
-    partial: increments(grade === 'partial' ? 1 : 0),
-    wrong: increments(grade === 'wrong' ? 1 : 0),
-    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-  };
-  getCommunityWordStatsCollection(rangeKey).doc(String(wordId)).set(stats, { merge: true })
+  tangoCommunityAccuracyPost('record', { rangeKey, wordId: String(wordId), grade })
     .then(() => { window.__tangoCommunityWordAccuracyCache = {}; })
     .catch(error => console.error('みんなの単語正解率の集計エラー:', error));
 }
 
-// 既存の本人履歴も、初回だけ匿名の全体集計へ加える。
-// トランザクションで移行済みフラグを同時に保存し、複数タブでも二重計上しない。
+// 既存の本人履歴は、範囲ごとに一度だけ匿名集計へ移す。
+// 移行済み判定はサーバー側で行うため、複数タブでも二重計上しない。
 async function backfillCommunityWordAccuracyFromHistory(user) {
-  if (!user || isGuest || !uWordHistory || typeof firebase === 'undefined' || !firebase.firestore) return;
+  if (!user || isGuest || !uWordHistory || !auth.currentUser) return;
   const info = getActiveRangeInfo();
   const rangeWords = activeRange === 'oct21'
     ? ALL_WORDS.filter(word => Number(word.id) >= 1912 && Number(word.id) <= 1968)
@@ -1802,37 +1805,23 @@ async function backfillCommunityWordAccuracyFromHistory(user) {
     const answered = Math.max(0, Math.floor(Number(history.solved) || 0));
     if (!answered) return null;
     const wrong = Math.min(answered, Math.max(0, Math.floor(Number(history.wrong) || 0)));
-    const inferredCorrect = Math.max(0, answered - wrong);
-    const correct = Math.min(answered, Math.max(0, Math.floor(
+    const partial = Math.min(answered - wrong, Math.max(0, Math.floor(Number(history.partial) || 0)));
+    const inferredCorrect = Math.max(0, answered - wrong - partial);
+    const correct = Math.min(inferredCorrect, Math.max(0, Math.floor(
       history.correct == null ? inferredCorrect : Number(history.correct) || 0
     )));
-    const partial = Math.min(answered, Math.max(0, Math.floor(Number(history.partial) || 0)));
-    return { id: String(id), answered, correct, partial, wrong };
+    return { wordId: String(id), answered, correct, partial, wrong };
   }).filter(Boolean);
 
-  const rangeKey = getLeaderboardRangeKey();
-  const migrationField = 'communityWordStatsMigrated_' + rangeKey.replace(/[^a-zA-Z0-9_]/g, '_');
-  const userRef = db.collection('users').doc(user.uid);
-  const increments = firebase.firestore.FieldValue.increment;
-
+  if (!rows.length) return;
   try {
-    const migrated = await db.runTransaction(async transaction => {
-      const userDoc = await transaction.get(userRef);
-      if (userDoc.exists && userDoc.data()?.[migrationField]) return false;
-      rows.forEach(row => {
-        transaction.set(getCommunityWordStatsCollection(rangeKey).doc(row.id), {
-          answered: increments(row.answered),
-          correct: increments(row.correct),
-          partial: increments(row.partial),
-          wrong: increments(row.wrong),
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
-      });
-      transaction.set(userRef, { [migrationField]: true }, { merge: true });
-      return true;
+    const result = await tangoCommunityAccuracyPost('backfill', {
+      rangeKey: getLeaderboardRangeKey(),
+      rows
     });
-    if (migrated) window.__tangoCommunityWordAccuracyCache = {};
+    if (result?.migrated) window.__tangoCommunityWordAccuracyCache = {};
   } catch (error) {
+    // 集計に失敗しても本人の学習データ・画面初期化は止めない。
     console.error('過去の単語正解率の匿名集計エラー:', error);
   }
 }
@@ -1842,6 +1831,10 @@ function renderWordAccuracyRanking(forceRefresh = false) {
   if (!el) return;
   if (!Array.isArray(ALL_WORDS) || ALL_WORDS.length === 0) {
     el.innerHTML = '<span class="lb-empty">単語データを読み込めていません。</span>';
+    return;
+  }
+  if (isGuest || !auth.currentUser) {
+    el.innerHTML = '<span class="lb-empty">みんなの平均を見るにはログインが必要です。</span>';
     return;
   }
 
@@ -1897,13 +1890,13 @@ function renderWordAccuracyRanking(forceRefresh = false) {
   el.innerHTML = '<span class="lb-empty">みんなの学習データを読み込んでいます…</span>';
   const request = cached?.promise && !forceRefresh
     ? cached.promise
-    : getCommunityWordStatsCollection(rangeKey).get().then(snapshot => {
-        const rows = snapshot.docs.map(doc => {
-          const word = wordsById.get(String(doc.id));
-          const data = doc.data() || {};
-          const answered = Number(data.answered) || 0;
-          const correct = Number(data.correct) || 0;
-          const wrong = Number(data.wrong) || 0;
+    : tangoCommunityAccuracyPost('read', { rangeKey }).then(data => {
+        const stats = Array.isArray(data?.rows) ? data.rows : [];
+        const rows = stats.map(row => {
+          const word = wordsById.get(String(row?.wordId));
+          const answered = Number(row?.answered) || 0;
+          const correct = Number(row?.correct) || 0;
+          const wrong = Number(row?.wrong) || 0;
           if (!word || answered <= 0) return null;
           return {
             word,
@@ -4084,7 +4077,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.25 (通知案内とメニュー)"; 
+const APP_VERSION = "v5.26 (通知と平均ランキング修正)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
