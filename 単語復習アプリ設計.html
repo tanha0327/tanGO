@@ -418,6 +418,15 @@ function startReWordPractice() {
   playTangoEffect(() => { showScreen('screen-quiz'); renderQuestion(); });
 }
 function escHtml(t) { return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function normalizeEnglishAnswer(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .replace(/[\u2019\u2018\u0060\u00b4]/g, "'")
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2015]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
 // ランキング1行分のHTML（ホームのトップ3 / ランキング詳細で共通）
 function rankRowHtml(e, n) {
   return `<div class="rank-row rank-${n <= 3 ? n : 'x'}"><span class="rank-no">${n}</span><span class="rank-name">${escapeLeaderboardText(e.displayName || '名無し')}</span><span class="rank-score"><b>${e._rankCurrentRound || 1}周目 ${e._rankRoundProgress || 0}%</b><small>正解率 ${e._rankAccuracy || 0}%</small></span></div>`;
@@ -2054,8 +2063,10 @@ function renderQuestion() {
       `<span class="chip chip-yellow">No.${escHtml(w.id)}</span><span class="chip">英語で答えてください（頭文字 ${escHtml(initial)}）</span>`;
   }
   const answerInput = document.getElementById('quiz-answer');
-  answerInput.value = initial;
-  answerInput.placeholder = initial ? '続きのスペルを入力' : '解答を入力';
+  // 頭文字はヒントとして表示するだけにし、解答欄は必ず空欄から始める。
+  // 先頭文字を二重入力して不正解になるのを防ぐ。
+  answerInput.value = '';
+  answerInput.placeholder = initial ? '英単語を最初から入力' : '解答を入力';
   answerInput.disabled = false;
   document.getElementById('quiz-result').style.display = 'none';
   document.getElementById('btn-submit').style.display = 'block';
@@ -3186,8 +3197,8 @@ async function submitAnswer(timedOut = false) {
   // 基礎・標準の間違い直し：正しい英単語を入力できるまで同じ問題に留まる。
   if (mustRetypeCurrentWord) {
     const input = document.getElementById('quiz-answer');
-    const typed = input ? input.value.trim().toLowerCase() : '';
-    const expected = String(state.queue[state.current]?.word?.en || '').trim().toLowerCase();
+    const typed = input ? normalizeEnglishAnswer(input.value) : '';
+    const expected = normalizeEnglishAnswer(state.queue[state.current]?.word?.en || '');
     const result = document.getElementById('quiz-result');
     if (typed === expected) {
       mustRetypeCurrentWord = false;
@@ -3213,12 +3224,12 @@ async function submitAnswer(timedOut = false) {
 
   const answerInput = document.getElementById('quiz-answer');
   const enteredAnswer = timedOut ? '' : (answerInput ? answerInput.value.trim() : '');
-  const ans = enteredAnswer.toLowerCase();
+  const ans = normalizeEnglishAnswer(enteredAnswer);
   const currentItem = state.queue[state.current];
   if (!currentItem || !currentItem.word) return;
   const word = currentItem.word;
   const correct = word.en;
-  const normalizedCorrect = String(correct || '').trim().toLowerCase();
+  const normalizedCorrect = normalizeEnglishAnswer(correct);
   const wordId = word.id;
 
   let grade = 'wrong';
@@ -3610,7 +3621,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.19 (2学期期末の試験日時設定)"; 
+const APP_VERSION = "v5.20 (解答入力と表記ゆれの修正)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
