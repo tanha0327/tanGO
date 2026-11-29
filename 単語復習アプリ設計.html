@@ -570,6 +570,7 @@ html.dark-mode .icon-btn { background-image: url("data:image/svg+xml,%3Csvg xmln
 #btn-theme.app-menu-row .app-menu-row-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .app-menu-row.danger { color: #A62B3D; }
 .app-menu-note { margin: 6px 4px 2px; color: var(--muted); font-size: 11px; font-weight: 700; line-height: 1.55; }
+.app-menu-note.error { color: #A62B3D; }
 .user-chip { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 700; }
 .user-chip::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--pink); }
 #user-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1289,7 +1290,7 @@ window.__tangoInitialWatchdog = setTimeout(() => {
           <button type="button" class="app-menu-row" id="tango-push-enable" onclick="enableTangoPushNotifications()"><span class="app-menu-row-icon">🔔</span><span>通知を許可する</span></button>
           <button type="button" class="app-menu-row" id="tango-push-test" onclick="sendTangoPushTest()" hidden><span class="app-menu-row-icon">✓</span><span>テスト通知</span></button>
           <button type="button" class="app-menu-row" id="tango-push-disable" onclick="disableTangoPushNotifications()" hidden><span class="app-menu-row-icon">🔕</span><span>通知を停止する</span></button>
-          <button id="btn-theme" class="app-menu-row" type="button" onclick="toggleThemeManual()" aria-label="ライト/ダーク表示を切り替え" title="ライト/ダーク切り替え"><span class="app-menu-row-icon"></span><span>ダークモード</span></button>
+          <button id="btn-theme" class="app-menu-row" type="button" onclick="toggleThemeManual()" aria-label="ライト/ダーク表示を切り替え" title="ライト/ダーク切り替え"><span class="app-menu-row-icon"></span><span id="menu-theme-label">ダークモード</span></button>
           <button type="button" class="app-menu-row danger" onclick="logout()"><span class="app-menu-row-icon">↪</span><span>ログアウト</span></button>
           <p class="app-menu-note" id="tango-push-status">通知を使うには「通知を許可する」を押してください。</p>
         </div>
@@ -2086,6 +2087,7 @@ async function enableTangoPushNotifications() {
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') {
       setTangoPushMessage('通知は許可されませんでした。必要になったら端末の設定からオンにできます。');
+      updateTangoNotificationPromptCopy();
       return;
     }
 
@@ -2102,6 +2104,7 @@ async function enableTangoPushNotifications() {
     await tangoPushPost('register', { subscription: subscription.toJSON() });
     tangoPushLastStatusKey = '';
     await syncTangoDailyGoalStatus();
+    closeTangoNotificationPrompt();
     await refreshTangoPushControls();
   } catch (error) {
     console.error('通知の有効化に失敗しました:', error);
@@ -2135,6 +2138,79 @@ async function sendTangoPushTest() {
     console.error('テスト通知に失敗しました:', error);
     setTangoPushMessage(error.message || 'テスト通知に失敗しました。', true);
   }
+}
+
+const TANGO_PUSH_PROMPT_DAY_KEY = 'tango_push_permission_prompt_day';
+const TANGO_PUSH_PROMPT_OPT_OUT_KEY = 'tango_push_permission_prompt_opt_out';
+
+function closeTangoNotificationPrompt() {
+  document.getElementById('notification-permission-modal')?.classList.remove('open');
+}
+
+function setTangoNotificationPromptOptOut(enabled) {
+  try {
+    if (enabled) localStorage.setItem(TANGO_PUSH_PROMPT_OPT_OUT_KEY, '1');
+    else localStorage.removeItem(TANGO_PUSH_PROMPT_OPT_OUT_KEY);
+  } catch (error) {}
+  if (enabled) closeTangoNotificationPrompt();
+}
+
+function updateTangoNotificationPromptCopy() {
+  const copy = document.getElementById('notification-permission-copy');
+  if (!copy) return;
+  if (!tangoPushSupported()) {
+    copy.textContent = '通知を使うには、対応ブラウザで開いてください。iPhone・iPadではホーム画面に追加したTanGOから許可できます。';
+  } else if (Notification.permission === 'denied') {
+    copy.textContent = '通知は端末またはブラウザで拒否されています。設定からTanGOの通知をオンにすると、今日のノルマが未完了のときにお知らせできます。';
+  } else {
+    copy.textContent = '今日のノルマが終わっていないとき、15:00から1時間ごとにお知らせします。';
+  }
+}
+
+async function scheduleTangoNotificationPermissionPrompt() {
+  if (!auth.currentUser || isGuest) return;
+  try {
+    if (localStorage.getItem(TANGO_PUSH_PROMPT_OPT_OUT_KEY) === '1') return;
+    const today = getTangoJstDateKey();
+    if (localStorage.getItem(TANGO_PUSH_PROMPT_DAY_KEY) === today) return;
+    const subscription = await getTangoPushSubscription();
+    if (subscription && tangoPushSupported() && Notification.permission === 'granted') return;
+    const modal = document.getElementById('notification-permission-modal');
+    if (!modal) return;
+    const optout = document.getElementById('notification-prompt-optout');
+    if (optout) optout.checked = false;
+    updateTangoNotificationPromptCopy();
+    modal.classList.add('open');
+    localStorage.setItem(TANGO_PUSH_PROMPT_DAY_KEY, today);
+  } catch (error) {
+    console.warn('通知許可の案内表示に失敗しました:', error);
+  }
+}
+
+function toggleAppMenu(forceOpen) {
+  const menu = document.getElementById('app-menu');
+  const toggle = document.getElementById('app-menu-toggle');
+  if (!menu || !toggle) return;
+  const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !menu.classList.contains('open');
+  menu.classList.toggle('open', nextOpen);
+  menu.setAttribute('aria-hidden', String(!nextOpen));
+  toggle.setAttribute('aria-expanded', String(nextOpen));
+  if (nextOpen) refreshTangoPushControls();
+}
+
+if (!window.__tangoAppMenuHandlersInstalled) {
+  window.__tangoAppMenuHandlersInstalled = true;
+  document.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest('#app-menu, #app-menu-toggle')) return;
+    toggleAppMenu(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      toggleAppMenu(false);
+      closeTangoNotificationPrompt();
+    }
+  });
 }
 
 async function syncTangoDailyGoalStatus() {
@@ -3110,6 +3186,7 @@ function refreshUI() {
   updateLeaderboardDisplay();
   refreshTangoPushControls();
   syncTangoDailyGoalStatus();
+  scheduleTangoNotificationPermissionPrompt();
 
   if (ALL_WORDS && ALL_WORDS.length > 0) {
     const rangeWords = ALL_WORDS.slice(info.lo, info.hi + 1);
@@ -4122,8 +4199,12 @@ function openExternalBrowser() {
     const btn = document.getElementById('btn-theme');
     if (btn) {
       // ダーク中は「ライトにする」(太陽)、ライト中は「ダークにする」(月)
-      btn.innerHTML = dark ? SUN_SVG : MOON_SVG;
+      const iconSlot = btn.querySelector('.app-menu-row-icon');
+      if (iconSlot) iconSlot.innerHTML = dark ? SUN_SVG : MOON_SVG;
+      else btn.innerHTML = dark ? SUN_SVG : MOON_SVG;
       btn.title = dark ? 'ライトモードに切り替え' : 'ダークモードに切り替え';
+      const label = document.getElementById('menu-theme-label');
+      if (label) label.textContent = dark ? 'ライトモードにする' : 'ダークモードにする';
     }
     const auto = document.getElementById('btn-theme-auto');
     if (auto) auto.style.display = getManualTheme() ? '' : 'none';
