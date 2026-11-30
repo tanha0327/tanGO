@@ -1949,42 +1949,81 @@ function getTangoJstDateKey(date = new Date()) {
   return parts.year + '-' + parts.month + '-' + parts.day;
 }
 
+const TANGO_GOAL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+// 期限時刻を基準に24時間ごとのノルマ枠を作る。
+// 例: 12/8 09:10が期限なら、毎日09:10にだけ次のノルマへ切り替わる。
+function getTangoDailyGoalWindow(now = new Date(), deadline = testDate) {
+  if (!(deadline instanceof Date) || !Number.isFinite(deadline.getTime())) return null;
+  const timeLeft = deadline.getTime() - now.getTime();
+  if (timeLeft <= 0) return null;
+
+  const windowsRemaining = Math.max(1, Math.ceil(timeLeft / TANGO_GOAL_WINDOW_MS));
+  const windowEndMs = deadline.getTime() - (windowsRemaining - 1) * TANGO_GOAL_WINDOW_MS;
+  return {
+    windowsRemaining,
+    windowEndMs,
+    windowStartMs: windowEndMs - TANGO_GOAL_WINDOW_MS,
+    windowKey: String(windowEndMs)
+  };
+}
+
+// 1つの24時間枠でのノルマを固定する。
+// 回答するたびに目標そのものを下げず、次の枠に入った時だけ再計算する。
 function getTangoDailyGoalSnapshot() {
-  if (!testDate || !auth.currentUser || isGuest) return null;
+  if (!testDate) return null;
+
   const now = new Date();
-  const diff = testDate - now;
   const info = getActiveRangeInfo();
-  if (diff <= 0 || !info.total) return null;
+  const goalWindow = getTangoDailyGoalWindow(now, testDate);
+  if (!goalWindow || !info.total) return null;
 
   const date = getTangoJstDateKey(now);
   const rangeKey = getLeaderboardRangeKey();
-  const remaining = Math.max(0, info.total - uRoundAnswers.length);
-  const days = Math.floor(Math.max(0, diff) / 86400000);
-  const suggestedTarget = Math.max(1, Math.ceil(remaining / (days + 1)));
+  const remainingTotal = Math.max(0, info.total - uRoundAnswers.length);
+  const suggestedTarget = Math.max(1, Math.ceil(remainingTotal / goalWindow.windowsRemaining));
   const state = tangoDailyGoalState;
-  const isCurrent = state && state.date === date && state.rangeKey === rangeKey &&
+  const isCurrent = state &&
+    Number(state.version) === 2 &&
+    state.rangeKey === rangeKey &&
+    state.windowKey === goalWindow.windowKey &&
     Number.isInteger(Number(state.targetCount)) && Number(state.targetCount) > 0 &&
     Number.isInteger(Number(state.baselineAnswered)) && Number(state.baselineAnswered) >= 0;
 
   if (!isCurrent) {
     tangoDailyGoalState = {
+      version: 2,
       date,
       rangeKey,
+      windowKey: goalWindow.windowKey,
+      windowEndMs: goalWindow.windowEndMs,
       targetCount: suggestedTarget,
       baselineAnswered: uRoundAnswers.length
     };
-    db.collection('users').doc(auth.currentUser.uid).set(
-      { tangoDailyGoalState },
-      { merge: true }
-    ).catch(error => console.warn('今日のノルマの保存に失敗しました:', error));
+    if (auth.currentUser && !isGuest) {
+      db.collection('users').doc(auth.currentUser.uid).set(
+        { tangoDailyGoalState },
+        { merge: true }
+      ).catch(error => console.warn('今日のノルマの保存に失敗しました:', error));
+    }
   }
 
   const activeState = tangoDailyGoalState;
   const targetCount = Number(activeState.targetCount);
-  const completedCount = remaining === 0
+  const completedCount = remainingTotal === 0
     ? targetCount
     : Math.min(targetCount, Math.max(0, uRoundAnswers.length - Number(activeState.baselineAnswered)));
-  return { date, rangeKey, targetCount, completedCount };
+
+  return {
+    date,
+    rangeKey,
+    windowKey: goalWindow.windowKey,
+    windowEndMs: goalWindow.windowEndMs,
+    targetCount,
+    completedCount,
+    remainingToday: Math.max(0, targetCount - completedCount),
+    remainingTotal
+  };
 }
 
 async function tangoPushPost(action, payload = {}) {
@@ -2216,14 +2255,20 @@ if (!window.__tangoAppMenuHandlersInstalled) {
 }
 
 async function syncTangoDailyGoalStatus() {
+  if (!auth.currentUser || isGuest) return;
   const snapshot = getTangoDailyGoalSnapshot();
   if (!snapshot || tangoPushStatusSyncing) return;
-  const key = [snapshot.date, snapshot.rangeKey, snapshot.targetCount, snapshot.completedCount].join('|');
+  const key = [snapshot.date, snapshot.rangeKey, snapshot.windowKey, snapshot.targetCount, snapshot.completedCount].join('|');
   if (key === tangoPushLastStatusKey) return;
 
   tangoPushStatusSyncing = true;
   try {
-    await tangoPushPost('status', snapshot);
+    await tangoPushPost('status', {
+      date: snapshot.date,
+      rangeKey: snapshot.rangeKey,
+      targetCount: snapshot.targetCount,
+      completedCount: snapshot.completedCount
+    });
     tangoPushLastStatusKey = key;
   } catch (error) {
     console.warn('今日のノルマ通知の同期に失敗しました:', error);
@@ -3897,9 +3942,17 @@ function tickCountdown() {
   daysEl.textContent = days;
   hmsEl.textContent = `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
 
-  const remaining = Math.max(0, info.total - uRoundAnswers.length);
-  const norma = Math.ceil(remaining / (days + 1));
-  normaEl.innerHTML = `<div class="norma-badge"><b>今日の残りノルマ ${norma}語 / 日</b><small>範囲内未回答 ${remaining}語</small></div>`;
+  const goal = getTangoDailyGoalSnapshot();
+  if (!goal) {
+    normaEl.innerHTML = '<div class="norma-badge"><b>ノルマを計算中です</b></div>';
+    return;
+  }
+
+  if (goal.remainingToday === 0) {
+    normaEl.innerHTML = `<div class="norma-badge"><b>今日のノルマ達成！ ${goal.targetCount}語 / ${goal.targetCount}語</b><small>範囲内未回答 ${goal.remainingTotal}語</small></div>`;
+  } else {
+    normaEl.innerHTML = `<div class="norma-badge"><b>今日の残りノルマ ${goal.remainingToday}語 / ${goal.targetCount}語</b><small>範囲内未回答 ${goal.remainingTotal}語</small></div>`;
+  }
 }
 
 // 🌟 ランキングの読み込み先も範囲に合わせて自動切り替え
@@ -4086,7 +4139,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.27 (通知許可ポップアップ修正)"; 
+const APP_VERSION = "v5.28 (期限基準24時間ノルマ)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
