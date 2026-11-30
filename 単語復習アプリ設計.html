@@ -558,19 +558,26 @@ html.dark-mode .icon-btn { background-image: url("data:image/svg+xml,%3Csvg xmln
 
 /* ---------- home: top bar ---------- */
 .topbar { position: relative; display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-.app-menu-toggle { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1.5px solid var(--line-2); border-radius: 50%; background: var(--card); color: var(--ink); }
-.app-menu-toggle svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.app-menu-toggle { flex: none; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 1.5px solid var(--line-2); border-radius: 50%; background: var(--card); color: var(--ink); transition: transform .15s ease, background-color .15s ease, border-color .15s ease; }
+.app-menu-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.app-menu-toggle:active { transform: scale(.94); }
 .app-menu-toggle[aria-expanded="true"] { background: var(--yellow); color: #111; border-color: var(--yellow); }
-.app-menu { position: absolute; z-index: 160; top: calc(100% + 8px); left: 0; display: none; width: min(286px, calc(100vw - 36px)); padding: 10px; border: 1.5px solid var(--line-2); border-radius: 22px; background: var(--card); box-shadow: 0 16px 36px rgba(17,17,17,.18); }
-.app-menu.open { display: grid; gap: 4px; animation: pop .16s ease; }
-.app-menu-title { padding: 5px 8px 7px; color: var(--muted); font-size: 12px; font-weight: 900; }
-.app-menu-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 43px; padding: 9px 10px; border: 0; border-radius: 14px; background: transparent; color: var(--ink); text-align: left; font-size: 14px; font-weight: 700; }
-.app-menu-row:active { background: var(--soft); }
-.app-menu-row-icon { display: grid; place-items: center; width: 25px; height: 25px; flex: none; font-size: 16px; }
-#btn-theme.app-menu-row .app-menu-row-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.app-menu-row.danger { color: #A62B3D; }
-.app-menu-note { margin: 6px 4px 2px; color: var(--muted); font-size: 11px; font-weight: 700; line-height: 1.55; }
-.app-menu-note.error { color: #A62B3D; }
+.app-menu { position: absolute; z-index: 160; top: calc(100% + 10px); left: 0; display: none; width: min(318px, calc(100vw - 36px)); padding: 12px; border: 1.5px solid var(--line-2); border-radius: 24px; background: var(--card); box-shadow: 0 18px 40px rgba(25, 22, 18, .16); transform-origin: top left; }
+.app-menu.open { display: block; animation: pop .16s ease; }
+.app-menu-title { padding: 2px 7px 10px; color: var(--muted); font-size: 11px; font-weight: 900; letter-spacing: .09em; line-height: 1.3; }
+.app-menu-group { display: grid; gap: 2px; }
+.app-menu-divider { height: 1px; margin: 9px 6px; background: var(--line); }
+.app-menu-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px; border: 0; border-radius: 16px; background: transparent; color: var(--ink); text-align: left; font-size: 14px; font-weight: 800; line-height: 1.35; transition: background-color .15s ease, transform .15s ease; }
+.app-menu-row:active { background: var(--soft); transform: scale(.985); }
+.app-menu-row-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; background: var(--soft); color: var(--ink); }
+.app-menu-row-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.app-menu-row.primary .app-menu-row-icon { background: var(--yellow); color: #111; }
+.app-menu-row.danger { color: var(--pink-ink); }
+.app-menu-row.danger .app-menu-row-icon { background: var(--pink-bg); color: var(--pink-ink); }
+.app-menu-row-label { flex: 1; min-width: 0; }
+.app-menu-note { margin: 8px 0 0; padding: 10px 11px; border-radius: 14px; background: var(--soft); color: var(--muted); font-size: 11px; font-weight: 700; line-height: 1.55; }
+.app-menu-note.error { background: var(--pink-bg); color: var(--pink-ink); }
+@media (hover: hover) { .app-menu-row:hover { background: var(--soft); } }
 .user-chip { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 700; }
 .user-chip::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--pink); }
 #user-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1287,12 +1294,23 @@ window.__tangoInitialWatchdog = setTimeout(() => {
         </div>
         <div class="app-menu" id="app-menu" aria-hidden="true">
           <div class="app-menu-title">メニュー</div>
-          <button type="button" class="app-menu-row" id="tango-push-enable" onclick="openTangoNotificationPermissionPrompt(true)"><span class="app-menu-row-icon">🔔</span><span>通知を許可する</span></button>
-          <button type="button" class="app-menu-row" id="tango-push-test" onclick="sendTangoPushTest()" hidden><span class="app-menu-row-icon">✓</span><span>テスト通知</span></button>
-          <button type="button" class="app-menu-row" id="tango-push-disable" onclick="disableTangoPushNotifications()" hidden><span class="app-menu-row-icon">🔕</span><span>通知を停止する</span></button>
-          <button id="btn-theme" class="app-menu-row" type="button" onclick="toggleThemeManual()" aria-label="ライト/ダーク表示を切り替え" title="ライト/ダーク切り替え"><span class="app-menu-row-icon"></span><span id="menu-theme-label">ダークモード</span></button>
-          <button type="button" class="app-menu-row danger" onclick="logout()"><span class="app-menu-row-icon">↪</span><span>ログアウト</span></button>
-          <p class="app-menu-note" id="tango-push-status">通知を使うには「通知を許可する」を押してください。</p>
+          <div class="app-menu-group" role="group" aria-label="通知">
+            <button type="button" class="app-menu-row primary" id="tango-push-enable" onclick="openTangoNotificationPermissionPrompt(true)">
+              <span class="app-menu-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span><span class="app-menu-row-label">通知を許可する</span>
+            </button>
+            <button type="button" class="app-menu-row" id="tango-push-test" onclick="sendTangoPushTest()" hidden>
+              <span class="app-menu-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m21 3-7.5 18-3-7.5L3 10.5 21 3Z M10.5 13.5 15 9"/></svg></span><span class="app-menu-row-label">テスト通知を送る</span>
+            </button>
+            <button type="button" class="app-menu-row" id="tango-push-disable" onclick="disableTangoPushNotifications()" hidden>
+              <span class="app-menu-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-9.8-4.5M6 9c0 7-3 7-3 9h11M10 21h4M3 3l18 18"/></svg></span><span class="app-menu-row-label">通知を停止する</span>
+            </button>
+            <p class="app-menu-note" id="tango-push-status" role="status">通知を使うには「通知を許可する」を押してください。</p>
+          </div>
+          <div class="app-menu-divider" aria-hidden="true"></div>
+          <div class="app-menu-group" role="group" aria-label="表示とアカウント">
+            <button id="btn-theme" class="app-menu-row" type="button" onclick="toggleThemeManual()" aria-label="ライト/ダーク表示を切り替え" title="ライト/ダーク切り替え"><span class="app-menu-row-icon" aria-hidden="true"></span><span class="app-menu-row-label" id="menu-theme-label">ダークモードにする</span></button>
+            <button type="button" class="app-menu-row danger" onclick="logout()"><span class="app-menu-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8M10 12h10m-3-3 3 3-3 3"/></svg></span><span class="app-menu-row-label">ログアウト</span></button>
+          </div>
         </div>
       </div>
 
@@ -4139,7 +4157,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.28 (期限基準24時間ノルマ)"; 
+const APP_VERSION = "v5.29 (統一メニューUI)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
