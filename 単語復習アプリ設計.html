@@ -557,12 +557,12 @@ html.dark-mode .icon-btn { background-image: url("data:image/svg+xml,%3Csvg xmln
 .modal-btns .big-btn::after { display: none; }
 
 /* ---------- home: top bar ---------- */
-.topbar { position: relative; display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.topbar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
 .app-menu-toggle { flex: none; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 1.5px solid var(--line-2); border-radius: 50%; background: var(--card); color: var(--ink); transition: transform .15s ease, background-color .15s ease, border-color .15s ease; }
 .app-menu-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .app-menu-toggle:active { transform: scale(.94); }
 .app-menu-toggle[aria-expanded="true"] { background: var(--yellow); color: #111; border-color: var(--yellow); }
-.app-menu { position: absolute; z-index: 160; top: calc(100% + 10px); left: 0; display: none; width: min(318px, calc(100vw - 36px)); padding: 12px; border: 1.5px solid var(--line-2); border-radius: 24px; background: var(--card); box-shadow: 0 18px 40px rgba(25, 22, 18, .16); transform-origin: top left; }
+.app-menu { position: absolute; z-index: 160; top: calc(100% + 10px); right: 0; left: auto; display: none; width: min(318px, calc(100vw - 36px)); padding: 12px; border: 1.5px solid var(--line-2); border-radius: 24px; background: var(--card); box-shadow: 0 18px 40px rgba(25, 22, 18, .16); transform-origin: top right; }
 .app-menu.open { display: block; animation: pop .16s ease; }
 .app-menu-title { padding: 2px 7px 10px; color: var(--muted); font-size: 11px; font-weight: 900; letter-spacing: .09em; line-height: 1.3; }
 .app-menu-group { display: grid; gap: 2px; }
@@ -1285,13 +1285,13 @@ window.__tangoInitialWatchdog = setTimeout(() => {
   <div class="app">
     <div class="screen visible" id="screen-home">
       <div class="topbar">
-        <button id="app-menu-toggle" class="app-menu-toggle" type="button" aria-label="メニューを開く" aria-controls="app-menu" aria-expanded="false" onclick="toggleAppMenu()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-        </button>
         <div class="user-chip">
           <span id="user-info"></span>
           <button id="btn-edit-nickname" class="chip-btn nickname-edit-btn" style="display:none;" onclick="openNicknameModal()" aria-label="名前を編集" title="名前を編集"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.8-.9 4.1 4.1-.9L18.5 8.7a2.8 2.8 0 0 0-4-4L3.2 16zM12.8 6.4l4.8 4.8"/></svg></button>
         </div>
+        <button id="app-menu-toggle" class="app-menu-toggle" type="button" aria-label="メニューを開く" aria-controls="app-menu" aria-expanded="false" onclick="toggleAppMenu()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
         <div class="app-menu" id="app-menu" aria-hidden="true">
           <div class="app-menu-title">メニュー</div>
           <div class="app-menu-group" role="group" aria-label="通知">
@@ -4157,7 +4157,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.29 (統一メニューUI)"; 
+const APP_VERSION = "v5.30 (右上メニュー)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
