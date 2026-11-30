@@ -3431,9 +3431,10 @@ function selectRandomDifficulty(level) {
   const allDone = complete && allDifficultyLevelsCompletedRound(progress.round, rangeWords);
   const count = getRandomDifficultyWords(rangeWords).length;
   const slider = document.getElementById('random-n-slider');
-  slider.max = Math.max(1, count);
-  // 難易度を切り替えるたび、問題数は必ず先頭（最小）の値へ戻す。
-  slider.value = slider.min || '1';
+  const maxCount = Math.max(1, count);
+  slider.max = maxCount;
+  // 難易度を切り替えるたび、その時点で出題できる最大数を初期値にする。
+  slider.value = String(maxCount);
   document.getElementById('random-n-val').textContent = slider.value; updateRandomSlider();
   const label = document.getElementById('random-difficulty-count');
   const countControl = document.getElementById('random-question-count-control');
@@ -4157,7 +4158,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 
 // 👇 アップデートするたびに、ここの名前を変えると「最新か」一目でわかります！
-const APP_VERSION = "v5.30 (右上メニュー)"; 
+const APP_VERSION = "v5.31 (難易度別ランダム最大数)"; 
 
 window.addEventListener('DOMContentLoaded', () => {
   const homeScreen = document.getElementById('screen-home');
