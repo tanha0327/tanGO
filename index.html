@@ -4,18 +4,53 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="refresh" content="2; url=https://tango-study.vercel.app/">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap" rel="stylesheet">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.svg">
   <title>tanGOはVercelへ移転しました</title>
   <style>
-    :root { color-scheme: light; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; background:#FCFAF6; color:#111; }
-    body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; box-sizing:border-box; }
-    main { width:min(460px,100%); padding:32px 26px; border:1.5px solid #d8d0c4; border-radius:28px; background:#fffdf9; box-shadow:0 14px 36px rgba(17,17,17,.08); text-align:center; }
-    .brand { display:inline-block; margin-bottom:18px; padding:6px 13px; border-radius:14px 18px 14px 18px; background:#FFE59A; font-size:24px; font-weight:900; letter-spacing:-.04em; }
-    h1 { margin:0 0 12px; font-size:24px; }
-    p { margin:8px 0; line-height:1.7; color:#625c54; }
-    a { display:inline-block; margin-top:18px; padding:12px 20px; border-radius:999px; background:#111; color:#fff; text-decoration:none; font-weight:800; }
-    small { display:block; margin-top:16px; color:#8a8178; }
+    :root {
+      --ink:#111111; --muted:#6F685F; --page:#F4F0EA; --card:#FCFAF6;
+      --line:#CDC4B7; --yellow:#FFE59A; --pink:#FFB5C1; --mint:#B7E1D1; --blue:#A9D3FF;
+      --font:"Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;
+    }
+    * { box-sizing:border-box; }
+    body {
+      margin:0; min-height:100vh; display:grid; place-items:center; padding:20px;
+      background:var(--page); color:var(--ink); font-family:var(--font); font-weight:500;
+      line-height:1.5; -webkit-font-smoothing:antialiased;
+    }
+    main {
+      position:relative; isolation:isolate; overflow:hidden; width:min(520px,100%);
+      padding:34px 28px 28px; border:2px solid var(--ink); border-radius:32px;
+      background:var(--card); box-shadow:0 10px 0 rgba(17,17,17,.08); text-align:center;
+    }
+    main::before, main::after { content:""; position:absolute; z-index:-1; border-radius:50%; pointer-events:none; }
+    main::before { width:210px; height:150px; top:-62px; right:-48px; background:var(--yellow); transform:rotate(-18deg); }
+    main::after { width:130px; height:100px; bottom:-36px; left:-26px; background:var(--pink); transform:rotate(20deg); }
+    .brand {
+      display:inline-flex; align-items:center; gap:7px; margin-bottom:18px; padding:5px 13px 6px;
+      border-radius:16px 20px 16px 20px; background:var(--yellow); font-size:27px;
+      font-weight:900; letter-spacing:-.06em;
+    }
+    .brand::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--mint); }
+    h1 { margin:0 0 13px; font-size:clamp(22px,5vw,30px); line-height:1.35; font-weight:900; letter-spacing:-.03em; }
+    p { margin:8px 0; color:var(--muted); font-size:15px; font-weight:500; }
+    .lead { color:var(--ink); font-size:17px; font-weight:700; }
+    a {
+      display:inline-flex; align-items:center; justify-content:center; gap:12px; margin-top:20px;
+      min-width:220px; padding:13px 20px; border-radius:999px; background:var(--ink); color:#fff;
+      text-decoration:none; font-size:16px; font-weight:900; transition:transform .15s ease;
+    }
+    a::after { content:"→"; display:grid; place-items:center; width:25px; height:25px; border-radius:50%; background:var(--yellow); color:var(--ink); font-size:18px; line-height:1; }
+    a:hover, a:focus-visible { transform:translateY(-2px); }
+    small { display:block; margin-top:16px; color:#8A8178; font-size:12px; }
+    .dots { display:flex; justify-content:center; gap:7px; margin-top:22px; }
+    .dots i { display:block; width:10px; height:10px; border-radius:50%; }
+    .dots i:nth-child(1){background:var(--yellow)} .dots i:nth-child(2){background:var(--pink)} .dots i:nth-child(3){background:var(--blue)}
+    @media (max-width:420px){ main{padding:30px 20px 24px} p{font-size:14px} }
   </style>
   <script>
     setTimeout(() => {
@@ -27,10 +62,11 @@
   <main>
     <div class="brand">tanGO</div>
     <h1>tanGOはVercelへ移転しました</h1>
-    <p>新しいサイトへ自動的に移動します。</p>
+    <p class="lead">新しいサイトへ自動的に移動します。</p>
     <p>移動しない場合は、下のボタンを押してください。</p>
     <a href="https://tango-study.vercel.app/">新しいtanGOを開く</a>
     <small>約2秒後に自動で移動します</small>
+    <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
   </main>
 </body>
 </html>
